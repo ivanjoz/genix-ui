@@ -411,7 +411,9 @@
             {@render rowRenderer(resolvedRecord, recordIndex)}
           {:else}
           <div class="mobile-cards-grid mobile-cards-grid-{variant}">
-            {#each visibleCells as cell, cellIndex (`${String(cell.id || cell.field || cellIndex)}_${filterText || ''}_${rowVersion}`)}
+            <!-- The position leads the key: a cell without id/field would otherwise key by its index and
+                 collide with a cell whose numeric id equals that index. -->
+            {#each visibleCells as cell, cellIndex (`${cellIndex}_${String(cell.id || cell.field || '')}_${filterText || ''}_${rowVersion}`)}
               {@const shouldRender = !cell.if || cell.if(resolvedRecord, recordIndex)}
               {#if shouldRender}
                 {@const cellData = getCellContent(cell, resolvedRecord, recordIndex)}

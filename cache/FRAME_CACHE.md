@@ -9,7 +9,7 @@ report from the decoded rows.
 cache/
   frame.wire.ts           decode a file (format v5: zero sums mask, constant columns, optional slot) and a route's answer (colbin/decode); format the held files. Pure
   frame-cache.idb.ts      Dexie: one row per file, database <companyID>_frames_<env>
-  frame-cache.fetch.ts    createFrameFilesGetter (ui.http.GETFrameFiles), mergeFrameAnswer
+  frame-cache.fetch.ts    createFrameFilesGetter (ui.http.GETFrameFiles), GETFrameFilesCached, mergeFrameAnswer
 ```
 
 ## Using it
@@ -24,7 +24,16 @@ for (const file of files) {                  // sorted by keys; files without ro
 ```
 
 `snapshot` is the frame's last run (SUnixTime): every file is at least that current, and the files
-records touched since are moved to the moment of the read.
+records touched since are moved to the moment of the read. `hasChanges` is true when the server
+sent files (or a new generation): the selection is not what the cache held.
+
+### Cache first, then the changes
+
+`GETFrameFilesCached(route, frame, selection)` answers the files IndexedDB holds of the selection
+without a request (`hasChanges` false, `snapshot` the oldest held file's), or `null` when none is
+held. A page renders from it, then calls `GETFrameFiles` and computes again only if `hasChanges`.
+Each stored file keeps the `rowColumnCount` and `sumsCount` of the answer that brought it, which is
+what lets a read with no answer decode it.
 
 ## The request
 

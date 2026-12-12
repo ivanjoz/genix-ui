@@ -254,7 +254,7 @@ What the returned runtime exposes:
 
 | Member | Use |
 | --- | --- |
-| `ui.http` | `GET`, `GETWithGroupCache`, `GETFrameFiles`, `POST`, `PUT`, `POST_XMLHR`, `buildHeaders` |
+| `ui.http` | `GET`, `GETWithGroupCache`, `GETFrameFiles`, `GETFrameFilesCached`, `POST`, `PUT`, `POST_XMLHR`, `buildHeaders` |
 | `ui.getHandlerRuntime` | Pass to `GetHandler`'s constructor |
 | `ui.security` | Session + access control (`SecurityRuntime`) |
 | `ui.state` | Reactive UI state: `deviceType`, `mobileMenuOpen`, `pageTitle`, `pageOptions`, `sideLayerId`, `popoverId`, `openModalIds`, mobile layer slots |
@@ -364,6 +364,12 @@ Useful fields: `route`, `routeByID`, `keyID` / `keysIDs` (when the id field is n
 
 Behaviour worth knowing:
 - Fetched records need an `upd` (updated) and `ID` field, or a configured `keyID`.
+- `fetch()` is two phases: `readCache()` (IndexedDB, no network; false when the route was never
+  synced) then `syncChanges()` (the server's delta; false when nothing changed). A page that
+  computes from several services awaits `readCache()` on all of them, computes, then awaits
+  `syncChanges()` and computes again only if one answered true.
+- `isReady` counts the responses merged into the records: an empty cache read does not count, so
+  on a first visit `isReady > 0` means the server answered.
 - `ss === 0` is treated as a tombstone when `inferRemoveFromStatus` is enabled.
 - `postAndSync()` logs failures and returns no ID mappings by default; set
   `returnEmptyOnPostFailure = false` when callers must receive the rejection.
@@ -538,6 +544,7 @@ extraction (`getValue`, `render`, `renderHTML`, `renderPrefix`), layout (`width`
 | Component | Purpose | Key props |
 | --- | --- | --- |
 | `OptionsStrip` **(ui)** | Tab/section strip; the standard sub-view switcher | `options`, `keyId`, `keyName`, `selected`, `onSelect`, `useMobileGrid`, `activeClass`, `inactiveClass` |
+| `SegmentedSwitch` **(ui)** | Pill-shaped switch between 2–3 views: a solid accent track where a light thumb slides under the selected option; all options share the same width | `options` (`[id, label]` tuples or records), `keyId`, `keyName`, `selected`, `onSelect`, `css` (track, `h-40` by default), `optionCss` (each option, `px-16` by default), `isLight` (light track with a border and a solid accent thumb) |
 | `ArrowSteps` **(ui)** | Chevron step/stage picker | `options`, `selected`, `onSelect`, `optionRender`, `columnsTemplate`, `pointedStart`, `pointedEnd` (keep the chevron at that end instead of a flat, rounded edge) |
 | `ChevronStrip` **(ui)** | Horizontally scrolling strip of arrow-shaped steps fitted into each other; options take 28% of the width so the 4th is cut, hinting the scroll (up to 3 options share the full width instead); a mouse scrolls it with the wheel or by dragging; `autocenter` scrolls the selected one to the 2nd place; the options fill the strip's height (set through `css`, `h-48` by default) minus its 4px scrollbar gutter | `options`, `keyId`, `keyName`, `selected`, `onSelect`, `optionWidth`, `autocenter`, `css` |
 | `CardsStrip` **(ui)** | Row of card-shaped options glued side by side; the selected and the hovered card grow 4px on every side over their neighbours without moving them; scrolls sideways when it overflows | `options`, `keyId`, `keyName`, `selected`, `onSelect`, `css`, `cardCss` (card size, `h-48 px-12` by default), `cardMaxWidth` (px; longer labels wrap to 2 lines, then an ellipsis), `isGrayBackground` (white cards with an accent-tinted hover, for a gray background) |
@@ -581,9 +588,11 @@ Neither menu imports routing, security, or services; all policy arrives as props
 
 | Component | Purpose | Key props |
 | --- | --- | --- |
-| `Calendar` **(ui)** | Activities on a month grid (weekdays as columns) or a week grid (ISO weeks as columns, Monday–Sunday as rows) | `mode: 'month'\|'week'`, `month` (YYMM, `2406` = June 2024), `weekStart` / `weekEnd` (YYWW, `2406` = week 6 of 2024), `activities: { date, endDate?, title, color, icon, text }[]` (`date` / `endDate` = Unix days, `color` = `CalendarColor`), `activityRender` snippet (card content), `css` |
+| `Calendar` **(ui)** | Activities on a month grid (weekdays as columns) or a week grid (ISO weeks as columns, Monday–Sunday as rows) | `mode: 'month'\|'week'`, `month` (YYMM, `2406` = June 2024), `weekStart` / `weekEnd` (YYWW, `2406` = week 6 of 2024), `activities: { date, endDate?, title, color, icon, text }[]` (`date` / `endDate` = Unix days, `color` = `CalendarColor`), `activityRender` snippet (card content), `dayHeaderRender` snippet (beside each day's number, gets the Unix day), `css` |
+| `CalendarPeriodSelector` **(ui)** | The Calendar's period stepper: ‹ month › (or week range) in one pill, plus `Hoy` when another period is shown | `mode: 'month'\|'week'`, bindable `month` (YYMM) / `weekStart` (YYWW), `weeksShown` (week mode label span, default 1), `css` |
 
-The date math (`buildMonthWeeks`, `buildWeekColumns`, `weekCodeOfDay`, `weekCodeStartDay`) is
+The date math (`buildMonthWeeks`, `buildWeekColumns`, `weekCodeOfDay`, `weekCodeStartDay`,
+`monthCodeOfDay`, `shiftMonthCode`, `monthCodeName`, `shiftWeekCode`) is
 pure integer arithmetic in `calendar/calendar.ts`, independent of the browser's time zone. An
 activity with `endDate` covers every day up to it: the month view draws it as one bar across the
 days of each week (`layoutWeekBars` packs overlapping bars in lanes), the week view repeats it on

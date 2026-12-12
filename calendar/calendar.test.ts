@@ -1,8 +1,31 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  buildMonthWeeks, buildWeekColumns, dayOfMonth, groupByDate, layoutWeekBars, mondayBasedWeekday,
-  unixDayFromUTC, weekCodeOfDay, weekCodeStartDay,
+  buildMonthWeeks, buildWeekColumns, dayMonthLabel, dayOfMonth, groupByDate, layoutWeekBars, mondayBasedWeekday, monthCodeName,
+  monthCodeOfDay, shiftMonthCode, shiftWeekCode, unixDayFromUTC, weekCodeOfDay, weekCodeStartDay,
 } from './calendar';
+
+describe('calendar period codes', () => {
+  test('month codes move across years', () => {
+    expect(monthCodeOfDay(unixDayFromUTC(2026, 9, 31))).toBe(2610);
+    expect(shiftMonthCode(2612, 1)).toBe(2701);
+    expect(shiftMonthCode(2701, -1)).toBe(2612);
+    expect(shiftMonthCode(2606, 18)).toBe(2712);
+  });
+
+  test('month names are bilingual', () => {
+    expect(monthCodeName(2701)).toBe('January 2027|Enero 2027');
+  });
+
+  test('week codes move across years, including 53-week years', () => {
+    expect(shiftWeekCode(2652, 1)).toBe(2653); // 2026 has an ISO week 53
+    expect(shiftWeekCode(2653, 1)).toBe(2701);
+    expect(shiftWeekCode(2701, -1)).toBe(2653);
+  });
+
+  test('day and month label', () => {
+    expect(dayMonthLabel(unixDayFromUTC(2027, 0, 3))).toBe('03/01');
+  });
+});
 
 describe('calendar date math', () => {
   test('weekday is Monday-based', () => {

@@ -8,7 +8,8 @@ const fromHex = (hex: string) => Uint8Array.from(hex.match(/../g) || [], (pair) 
 const fileContent = fromHex('4507a8b7f4bc0104e90701020640f0024f0a069022020005030a01')
 
 const heldRow = (keys: number[], generation: string): IFrameFileRow => ({
-	route: 'r', frame: 'f', fileKey: keys.join('_'), keys, generation, snapshot: 5, slot: 1, content: fileContent,
+	route: 'r', frame: 'f', fileKey: keys.join('_'), keys, generation, snapshot: 5, slot: 1,
+	rowColumnCount: 1, sumsCount: 2, content: fileContent,
 })
 
 describe('frame files selection and request', () => {
@@ -43,6 +44,15 @@ describe('mergeFrameAnswer', () => {
 		expect(merged.result.files.map((file) => file.keys)).toEqual([[2601], [2603]])
 		expect(merged.result.files[0]!.rows).toEqual([[1001, 1002, 1005, 1100]])
 		expect(merged.result.snapshot).toBe(9)
+		expect(merged.result.hasChanges).toBe(true)
+		// The answer's shape is stored with each file: a cache-only read decodes with it.
+		expect(merged.answeredRows[1]).toMatchObject({ rowColumnCount: 1, sumsCount: 2 })
+	})
+
+	it('reports no changes when the server sends nothing of the same generation', () => {
+		const merged = mergeFrameAnswer('r', 'f', [heldRow([2601], 'g1')], 'g1', answerOf('g1', []))
+		expect(merged.result.hasChanges).toBe(false)
+		expect(merged.result.files.map((file) => file.keys)).toEqual([[2601]])
 	})
 
 	it('drops every held copy on another generation', () => {

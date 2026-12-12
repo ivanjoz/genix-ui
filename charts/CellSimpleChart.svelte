@@ -95,7 +95,7 @@
 		></div>
 		{#if bar.label}
 			<!-- Label floats just above its bar, but never past the container ceiling (no overflow). -->
-			<span class="cell-simple-chart-label text-14"
+			<span class="cell-simple-chart-label text-[14px]"
 				style:left={`${bar.leftPx + barWidth / 2}px`}
 				style:bottom={`min(${bar.heightPercent}%, calc(100% - 1em))`}
 			>{bar.label}</span>

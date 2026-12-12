@@ -53,6 +53,36 @@ export const weekCodeOfDay = (unixDay: number): number => {
   return (isoYear - 2000) * 100 + weekNumber;
 };
 
+const MONTH_NAMES = ['January|Enero', 'February|Febrero', 'March|Marzo', 'April|Abril', 'May|Mayo', 'June|Junio',
+  'July|Julio', 'August|Agosto', 'September|Septiembre', 'October|Octubre', 'November|Noviembre', 'December|Diciembre'];
+
+// The YYMM month code of a Unix day: 2610 = October 2026.
+export const monthCodeOfDay = (unixDay: number): number => {
+  const date = new Date(unixDay * MS_PER_DAY);
+  return (date.getUTCFullYear() - 2000) * 100 + date.getUTCMonth() + 1;
+};
+
+// A month code moved by whole months, across years: 2612 + 1 → 2701.
+export const shiftMonthCode = (monthCode: number, monthsDelta: number): number => {
+  const monthsSince2000 = Math.floor(monthCode / 100) * 12 + (monthCode % 100) - 1 + monthsDelta;
+  return Math.floor(monthsSince2000 / 12) * 100 + (monthsSince2000 % 12) + 1;
+};
+
+// A month code as a translatable label: "October 2026|Octubre 2026".
+export const monthCodeName = (monthCode: number): string => {
+  const year = 2000 + Math.floor(monthCode / 100);
+  const [englishName, spanishName] = MONTH_NAMES[(monthCode % 100) - 1].split('|');
+  return `${englishName} ${year}|${spanishName} ${year}`;
+};
+
+// A YYWW week code moved by whole weeks, across years: 2652 + 1 → 2701 (or 2653).
+export const shiftWeekCode = (weekCode: number, weeksDelta: number): number =>
+  weekCodeOfDay(weekCodeStartDay(weekCode) + weeksDelta * 7);
+
+// "dd/mm" of a Unix day.
+export const dayMonthLabel = (unixDay: number): string =>
+  `${String(dayOfMonth(unixDay)).padStart(2, '0')}/${String(monthIndexOf(unixDay) + 1).padStart(2, '0')}`;
+
 export interface CalendarMonthDay {
   unixDay: number;
   isInMonth: boolean;

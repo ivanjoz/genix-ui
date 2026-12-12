@@ -1,5 +1,6 @@
 <script lang="ts">
   import Calendar from '../calendar/Calendar.svelte';
+  import CalendarPeriodSelector from '../calendar/CalendarPeriodSelector.svelte';
   import { weekCodeStartDay, type CalendarActivity, type CalendarColor } from '../calendar/calendar';
   import Input from '../form/Input.svelte';
   import OptionsStrip from '../navigation/OptionsStrip.svelte';
@@ -48,6 +49,13 @@
   </div>
   <Calendar mode={config.Mode === 1 ? 'month' : 'week'} month={config.Month}
     weekStart={config.WeekStart} weekEnd={config.WeekEnd} {activities} />
+</ShowroomBlock>
+
+<ShowroomBlock name="CalendarPeriodSelector" note="the Calendar's period stepper: binds month (YYMM) or weekStart (YYWW); Hoy appears off the current period">
+  <div class="flex flex-wrap items-center gap-16">
+    <CalendarPeriodSelector mode="month" bind:month={config.Month} />
+    <CalendarPeriodSelector mode="week" bind:weekStart={config.WeekStart} weeksShown={4} />
+  </div>
 </ShowroomBlock>
 
 <ShowroomBlock name="Calendar — activityRender" note="custom card content through a snippet; the colored card stays">

@@ -4,6 +4,7 @@
   import CardsStrip from '../navigation/CardsStrip.svelte';
   import ChevronStrip from '../navigation/ChevronStrip.svelte';
   import OptionsStrip from '../navigation/OptionsStrip.svelte';
+  import SegmentedSwitch from '../navigation/SegmentedSwitch.svelte';
   import ShowroomBlock from './ShowroomBlock.svelte';
   import { statusOptions } from './showroom-data';
 
@@ -13,6 +14,7 @@
   let stepSelected = $state(2);
   let chevronSelected = $state(1);
   let cardSelected = $state(2);
+  let switchSelected = $state(1);
 
   const floorAreas = [
     { id: 1, name: 'Terrace|Terraza' },
@@ -81,7 +83,18 @@
     onSelect={(option) => { twoLineSelected = option[0] as number; }} />
 </ShowroomBlock>
 
-<ShowroomBlock name="ArrowSteps" note="chevron stage picker with an explicit columnsTemplate">
+<ShowroomBlock name="SegmentedSwitch" note="[id, label] tuples — a pill switch between 2–3 views; the thumb slides">
+  <SegmentedSwitch selected={switchSelected} options={[[1, 'Month|Mes'], [2, '4 weeks|4 semanas']]}
+    onSelect={(option) => { switchSelected = option[0] as number; }} />
+  <div class="text-xs text-fg-muted mt-8">selected = {switchSelected}</div>
+</ShowroomBlock>
+
+<ShowroomBlock name="SegmentedSwitch — isLight" note="light track, solid accent thumb under the selected option">
+  <SegmentedSwitch selected={switchSelected} options={[[1, 'Month|Mes'], [2, '4 weeks|4 semanas']]} isLight={true}
+    onSelect={(option) => { switchSelected = option[0] as number; }} />
+</ShowroomBlock>
+
+<ShowroomBlock name="ArrowSteps"note="chevron stage picker with an explicit columnsTemplate">
   <ArrowSteps options={steps} selected={stepSelected} columnsTemplate="1fr 1fr 1fr 1fr"
     onSelect={(step) => { stepSelected = step.id; }} />
   <div class="text-xs text-fg-muted mt-8">

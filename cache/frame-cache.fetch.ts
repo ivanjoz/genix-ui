@@ -22,6 +22,9 @@ export interface FrameFilesResult {
 	snapshot: number
 	// Sorted by keys.
 	files: FrameFileRows[]
+	// The server sent files (or a new generation): the selection differs from what the cache held.
+	// Always false on a cache-only read.
+	hasChanges: boolean
 }
 
 export interface FrameFilesGetterRuntime {
@@ -50,6 +53,21 @@ export const makeFrameRoute = (route: string, frame: string, selection: FrameSel
  * mergeFrameAnswer lays the answered files over the held copies of the selection: the rows to store
  * (all of the frame replaced when the answer is of another generation) and the selection decoded.
  */
+/** The stored files decoded (each with the shape it was stored with), sorted by keys; empty files left out. */
+const decodeFrameFileRows = (rows: Iterable<IFrameFileRow>): FrameFileRows[] => {
+	const files: FrameFileRows[] = []
+	for (const row of rows) {
+		if (row.content.length === 0) continue // a file without rows
+		files.push({ keys: row.keys, ...decodeFrameFile(row.content, row.rowColumnCount, row.sumsCount) })
+	}
+	return files.sort((a, b) => {
+		for (let i = 0; i < a.keys.length; i++) {
+			if (a.keys[i] !== b.keys[i]) return (a.keys[i] as number) - (b.keys[i] as number)
+		}
+		return 0
+	})
+}
+
 export const mergeFrameAnswer = (route: string, frame: string, heldSelectedRows: IFrameFileRow[], heldGeneration: string, answer: FrameAnswer) => {
 	const isNewGeneration = answer.generation !== heldGeneration
 	const answeredRows: IFrameFileRow[] = answer.files.map((file) => ({
@@ -60,24 +78,32 @@ export const mergeFrameAnswer = (route: string, frame: string, heldSelectedRows:
 		generation: answer.generation,
 		snapshot: file.snapshot,
 		slot: file.slot,
+		rowColumnCount: answer.rowColumnCount,
+		sumsCount: answer.sumsCount,
 		content: file.content,
 	}))
 	const rowsByFileKey = new Map<string, IFrameFileRow>()
 	if (!isNewGeneration) heldSelectedRows.forEach((row) => rowsByFileKey.set(row.fileKey, row))
 	answeredRows.forEach((row) => rowsByFileKey.set(row.fileKey, row))
 
-	const files: FrameFileRows[] = []
-	for (const row of rowsByFileKey.values()) {
-		if (row.content.length === 0) continue // a file without rows
-		files.push({ keys: row.keys, ...decodeFrameFile(row.content, answer.rowColumnCount, answer.sumsCount) })
-	}
-	files.sort((a, b) => {
-		for (let i = 0; i < a.keys.length; i++) {
-			if (a.keys[i] !== b.keys[i]) return (a.keys[i] as number) - (b.keys[i] as number)
-		}
-		return 0
-	})
-	return { answeredRows, isNewGeneration, result: { snapshot: answer.snapshot, files } as FrameFilesResult }
+	const files = decodeFrameFileRows(rowsByFileKey.values())
+	const hasChanges = isNewGeneration || answeredRows.length > 0
+	return { answeredRows, isNewGeneration, result: { snapshot: answer.snapshot, files, hasChanges } as FrameFilesResult }
+}
+
+/**
+ * GETFrameFilesCached reads the files IndexedDB holds of a selection, no network: the first render of
+ * a page that then reads GETFrameFiles for the changes. Null when nothing of the selection is held
+ * (never read, or outside the browser). The snapshot is the oldest held file's: all are that current.
+ */
+export const GETFrameFilesCached = async (route: string, frame: string, selection: FrameSelection): Promise<FrameFilesResult | null> => {
+	if (!BROWSER) return null
+	const heldSelectedRows = (await readFrameFileRows(route, frame)).filter((row) => isFrameFileSelected(row.keys, selection))
+	if (heldSelectedRows.length === 0) return null
+	// A reduce, not Math.min(...): a frame read over years holds thousands of files.
+	const snapshot = heldSelectedRows.reduce((oldest, row) => Math.min(oldest, row.snapshot), Infinity)
+	console.debug('[frame-cache] Frame files read from cache.', { route, frame, held: heldSelectedRows.length })
+	return { snapshot, files: decodeFrameFileRows(heldSelectedRows), hasChanges: false }
 }
 
 /**

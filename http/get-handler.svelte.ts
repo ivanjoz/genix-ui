@@ -133,18 +133,18 @@ export class GetHandler<T extends GetHandlerRecord = any> {
 		return true
 	}
 
+	// isReady counts the responses merged into the records, never a read that found nothing: on a
+	// first visit `isReady > 0` means the server answered, not that an empty cache was read.
 	async fetchOnline(): Promise<void> {
 		if (!this.canFetch()) return
 		console.debug(`[GetHandler] Refreshing route: ${this.route}`)
-		this.handleResponse(await this.runtime.fetchCached(this.makeProps('refresh')))
-		this.isReady++
+		if (this.handleResponse(await this.runtime.fetchCached(this.makeProps('refresh')))) this.isReady++
 	}
 
 	async fetchCached(): Promise<void> {
 		if (!this.canFetch()) return
 		console.debug(`[GetHandler] Reading cached route: ${this.route}`)
-		this.handleResponse(await this.runtime.fetchCached(this.makeProps()))
-		this.isReady++
+		if (this.handleResponse(await this.runtime.fetchCached(this.makeProps()))) this.isReady++
 	}
 
 	async syncIDs(ids: number[]): Promise<void> {
@@ -182,18 +182,30 @@ export class GetHandler<T extends GetHandlerRecord = any> {
 		}
 	}
 
-	async fetch(): Promise<void> {
-		if (!this.canFetch()) return
+	// The two phases of a delta-cached read, for a page that computes from several services and must
+	// wait for each phase of all of them (a page that only derives from `records` just calls fetch()).
 
+	/** Merges what IndexedDB holds of the route, no network. False when the route was never synced. */
+	async readCache(): Promise<boolean> {
+		if (!this.canFetch()) return false
 		console.debug(`[GetHandler] Loading offline route: ${this.route}`)
-		this.handleResponse(await this.runtime.fetchCached(this.makeProps('offline')))
-		this.isReady++
+		const hasContent = this.handleResponse(await this.runtime.fetchCached(this.makeProps('offline')))
+		if (hasContent) this.isReady++
+		return hasContent
+	}
 
-		// updateOnly returns no payload when the server has no changes.
+	/** Merges the server's changes since the cache. False when the server had none (updateOnly answers null). */
+	async syncChanges(): Promise<boolean> {
+		if (!this.canFetch()) return false
 		console.debug(`[GetHandler] Synchronizing route: ${this.route}`)
-		if (this.handleResponse(await this.runtime.fetchCached(this.makeProps('updateOnly')))) {
-			this.isReady++
-		}
+		const hasChanges = this.handleResponse(await this.runtime.fetchCached(this.makeProps('updateOnly')))
+		if (hasChanges) this.isReady++
+		return hasChanges
+	}
+
+	async fetch(): Promise<void> {
+		await this.readCache()
+		await this.syncChanges()
 	}
 
 	addSavedRecords(...records: T[]): void {

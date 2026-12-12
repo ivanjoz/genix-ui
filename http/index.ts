@@ -6,6 +6,7 @@ import {
 } from '../cache/group-cache.fetch.js';
 import {
   createFrameFilesGetter,
+  GETFrameFilesCached,
   type FrameFilesGetter,
 } from '../cache/frame-cache.fetch.js';
 import {
@@ -121,6 +122,7 @@ export interface HttpClient {
   GET: (props: httpProps) => Promise<any>;
   GETWithGroupCache: GroupCacheGetter;
   GETFrameFiles: FrameFilesGetter;
+  GETFrameFilesCached: typeof GETFrameFilesCached;
   POST: (props: httpProps) => Promise<any>;
   PUT: (props: httpProps) => Promise<any>;
   POST_XMLHR: (props: httpProps) => Promise<any>;
@@ -423,6 +425,7 @@ export const createHttpClient = (runtime: HttpClientRuntime): HttpClient => {
     GETFrameFiles: createFrameFilesGetter({
       getBytes: (route) => GET({ route, responseType: 'bytes' }),
     }),
+    GETFrameFilesCached,
     POST: (props) => write(props, 'POST'),
     PUT: (props) => write(props, 'PUT'),
     POST_XMLHR,

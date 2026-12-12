@@ -1,7 +1,7 @@
 import Dexie from 'dexie'
 import { getCacheRuntime } from './runtime.js'
 
-const FRAME_CACHE_DB_VERSION = 1
+const FRAME_CACHE_DB_VERSION = 2
 const LOG_PREFIX = '[frame-cache:idb]'
 const frameCacheDatabasesByName = new Map<string, FrameCacheDatabase>()
 
@@ -18,6 +18,10 @@ export interface IFrameFileRow {
 	snapshot: number
 	// The file's versions slot, sent back in `h=`; 0 on a table frame, which has none.
 	slot: number
+	// The frame's shape, from the answer that brought the file: decoding needs it, and a cache-only
+	// read (GETFrameFilesCached) has no answer to take it from.
+	rowColumnCount: number
+	sumsCount: number
 	content: Uint8Array
 }
 
@@ -28,9 +32,10 @@ class FrameCacheDatabase extends Dexie {
 
 	constructor(databaseName: string) {
 		super(databaseName)
+		// Version 1 rows lack rowColumnCount and sumsCount: they are dropped, the next read refetches them.
 		this.version(FRAME_CACHE_DB_VERSION).stores({
 			frameFiles: '[route+frame+fileKey],[route+frame]',
-		})
+		}).upgrade((transaction) => transaction.table('frameFiles').clear())
 	}
 }
 

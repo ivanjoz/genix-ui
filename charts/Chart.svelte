@@ -4,6 +4,8 @@
     name: string
     color: string
     values: Array<number | null>
+    // A line of a bar chart's `lines` filled down to zero, drawn behind the bars.
+    area?: boolean
   }
 </script>
 
@@ -13,7 +15,7 @@
   // that need its global build, so both are drawn here in Svelte.
   // The legend: hovering an entry fades every other series; clicking it shows only that series (the
   // value axis rescales to it), and clicking it again shows every series.
-  import { barChart, lineChart, type ChartPlugin, type Label } from 'chartist';
+  import { barChart, barChartConfig, chart as drawChart, line, lineChart, type ChartPlugin, type Label } from 'chartist';
   import 'chartist/styles.css';
   import Card from '../cards/Card.svelte';
   import { useUI } from '../runtime/index.js';
@@ -23,9 +25,12 @@
   interface Props {
     type?: 'bar' | 'line'
     series: IChartSeries[]
+    // Bar charts only: series drawn as lines over the bars, on the same value axis.
+    lines?: IChartSeries[]
     labels: Array<string | number>
     height?: number
-    // Bars of a label on top of each other instead of side by side.
+    // Bars of a label on top of each other instead of side by side; negative values stack down from
+    // zero, apart from the positive ones.
     stacked?: boolean
     // One axis label every labelEvery labels: a long axis would overlap them. When absent, every
     // label that fits the chart's width is drawn.
@@ -40,7 +45,7 @@
   }
 
   const {
-    type = 'bar', series, labels, height = 240, stacked = false, labelEvery, onlyIntegers = false,
+    type = 'bar', series, lines = [], labels, height = 240, stacked = false, labelEvery, onlyIntegers = false,
     formatLabel = (label) => String(label), formatTooltipLabel, formatValue = (value) => String(value), showLegend = true,
   }: Props = $props()
 
@@ -53,9 +58,14 @@
   let chartWidth = $state(0)
   let isolatedSeriesName = $state('')
   let hoveredSeriesName = $state('')
+  // The legend lists the bars, then the lines.
+  const legendSeries = $derived([...series, ...lines])
   // A series that is no longer in the data (another period) shows them all again.
-  const shownSeries = $derived(series.some((chartSeries) => chartSeries.name === isolatedSeriesName)
-    ? series.filter((chartSeries) => chartSeries.name === isolatedSeriesName) : series)
+  const isIsolating = $derived(legendSeries.some((chartSeries) => chartSeries.name === isolatedSeriesName))
+  const shownSeries = $derived(isIsolating ? series.filter((chartSeries) => chartSeries.name === isolatedSeriesName) : series)
+  const shownLines = $derived(isIsolating ? lines.filter((chartSeries) => chartSeries.name === isolatedSeriesName) : lines)
+  // Every drawn series in chartist's order: its index picks its color and its opacity variable.
+  const drawnSeries = $derived([...shownSeries, ...shownLines])
   // The y axis is as wide as its widest label, so "40,000" is not clipped and "40" wastes no room.
   // Ticks are not known before chartist draws, so the extreme values rounded up to their leading
   // digit (5,092.50 -> 6,000) stand in for the outermost ticks, which are the widest.
@@ -65,9 +75,14 @@
     return Math.ceil(value / magnitude) * magnitude
   }
   const yAxisWidth = $derived.by(() => {
-    const drawnValues = stacked
-      ? labels.map((_, labelIndex) => shownSeries.reduce((total, chartSeries) => total + (chartSeries.values[labelIndex] || 0), 0))
-      : shownSeries.flatMap((chartSeries) => chartSeries.values.map((value) => value || 0))
+    const drawnValues = [
+      // A stack's ends: its positive values add up above zero, its negative ones below.
+      ...(stacked
+        ? labels.flatMap((_, labelIndex) => [1, -1].map((sign) => shownSeries
+          .reduce((total, chartSeries) => total + (Math.sign(chartSeries.values[labelIndex] || 0) === sign ? chartSeries.values[labelIndex]! : 0), 0)))
+        : shownSeries.flatMap((chartSeries) => chartSeries.values.map((value) => value || 0))),
+      ...shownLines.flatMap((chartSeries) => chartSeries.values.map((value) => value || 0)),
+    ]
     const outermostTicks = [roundUpToLeadingDigit(Math.max(0, ...drawnValues)), -roundUpToLeadingDigit(-Math.min(0, ...drawnValues))]
     const widestLabelChars = Math.max(...outermostTicks.map((tick) => formatValue(tick).length))
     return Math.max(30, widestLabelChars * AXIS_CHAR_WIDTH + 10)
@@ -121,19 +136,23 @@
   // Each drawn series reads its opacity from --chart-series-opacity-<index>: the legend's hovered
   // series leaves its own unset and fades the rest, without redrawing the chart.
   const fadedSeriesStyle = $derived.by(() => {
-    const hoveredIndex = shownSeries.findIndex((chartSeries) => chartSeries.name === hoveredSeriesName)
+    const hoveredIndex = drawnSeries.findIndex((chartSeries) => chartSeries.name === hoveredSeriesName)
     if (hoveredIndex < 0) { return '' }
-    return shownSeries.map((_, seriesIndex) => seriesIndex === hoveredIndex ? '' : `--chart-series-opacity-${seriesIndex}: ${FADED_SERIES_OPACITY};`).join('')
+    return drawnSeries.map((_, seriesIndex) => seriesIndex === hoveredIndex ? '' : `--chart-series-opacity-${seriesIndex}: ${FADED_SERIES_OPACITY};`).join('')
   })
 
   // Paints each bar, line and point with its series color and opacity variable, and tags it with
-  // its label index, which the tooltip reads from the hovered element.
+  // its label index, which the tooltip reads from the hovered element. An area is a light fill.
+  const AREA_FILL_OPACITY = 0.18
   const seriesStylePlugin = (chartSeries: IChartSeries[]): ChartPlugin => ({
     name: 'series-style',
     install(chart) {
       chart.on('compose', (current) => {
+        const seriesIndex = current.ctx?.seriesIndex ?? 0
+        if (current.role === 'area') {
+          return current.attr({ style: `fill: ${chartSeries[seriesIndex]?.color}; fill-opacity: calc(${AREA_FILL_OPACITY} * var(--chart-series-opacity-${seriesIndex}, 1))` })
+        }
         if (current.role !== 'bar' && current.role !== 'point' && current.role !== 'line') { return }
-        const seriesIndex = current.ctx.seriesIndex ?? 0
         return current.attr({
           style: `stroke: ${chartSeries[seriesIndex]?.color}; stroke-opacity: var(--chart-series-opacity-${seriesIndex}, 1)`,
           'data-label-index': current.ctx.valueIndex,
@@ -144,7 +163,7 @@
 
   $effect(() => {
     if (!chartElement) { return }
-    const data = { labels: [...labels], series: shownSeries.map((chartSeries) => [...chartSeries.values]) }
+    const data = { labels: [...labels], series: drawnSeries.map((chartSeries) => [...chartSeries.values]) }
     const axisX = {
       showGrid: false, offset: xAxisOffset,
       labelInterpolationFnc: (label: Label, index: number) => {
@@ -154,13 +173,43 @@
       },
     }
     const axisY = { offset: yAxisWidth, onlyInteger: onlyIntegers, labelInterpolationFnc: (value: Label) => formatValue(Number(value)) }
-    const plugins = [seriesStylePlugin(shownSeries)]
+    const plugins = [seriesStylePlugin(drawnSeries)]
     const chartHeight = height + xAxisOffset - DEFAULT_X_AXIS_OFFSET
     // No left padding: the y axis is already sized to its labels (chartist's default adds 10px).
     const chartPadding = { top: 15, right: CHART_PADDING_RIGHT, bottom: 5, left: 0 }
-    const chart = type === 'bar'
-      ? barChart(chartElement, data, { height: chartHeight, chartPadding, stackBars: stacked, seriesBarDistance: barWidth + GROUPED_BAR_GAP, axisX, axisY, plugins })
-      : lineChart(chartElement, data, { height: chartHeight, chartPadding, axisX, axisY, plugins, lineSmooth: false })
+    if (type === 'line') {
+      const chart = lineChart(chartElement, data, { height: chartHeight, chartPadding, axisX, axisY, plugins, lineSmooth: false })
+      return () => { chart.destroy() }
+    }
+    // accumulate-relative: a stack's negative values pile down from zero, apart from its positive ones.
+    const barOptions = {
+      height: chartHeight, chartPadding, stackBars: stacked, stackMode: 'accumulate-relative' as const,
+      seriesBarDistance: barWidth + GROUPED_BAR_GAP, axisX, axisY, plugins,
+    }
+    if (shownLines.length === 0) {
+      const chart = barChart(chartElement, data, barOptions)
+      return () => { chart.destroy() }
+    }
+    // Bars with lines: the bar preset's config, its bar layer kept to the bar series, an area layer
+    // behind the bars and a line layer over them, both centered on the bars' slots. The value axis
+    // fits the stacks and the lines alike. The preset's axes don't bind a layer's `series` to its
+    // selection (only cartesianAxes() does), so `bind` passes it through.
+    const barConfig = barChartConfig(data, barOptions)
+    const lineIndexesWhere = (isArea: boolean) => shownLines
+      .flatMap((chartSeries, lineIndex) => Boolean(chartSeries.area) === isArea ? [shownSeries.length + lineIndex] : [])
+    const areaIndexes = lineIndexesWhere(true)
+    const lineIndexes = lineIndexesWhere(false)
+    const areaLayers = areaIndexes.length ? [line({ series: areaIndexes, align: 'center', lineSmooth: false, showArea: true })] : []
+    const lineLayers = lineIndexes.length ? [line({ series: lineIndexes, align: 'center', lineSmooth: false })] : []
+    const barSeriesIndexes = shownSeries.map((_, seriesIndex) => seriesIndex)
+    const layers = barConfig.layers.flatMap((layer) => layer.type === 'bar'
+      ? [...areaLayers, { ...layer, series: barSeriesIndexes }, ...lineLayers]
+      : [layer])
+    const chart = drawChart(chartElement, {
+      ...barConfig,
+      axes: { ...barConfig.axes!, bind: (layers) => layers.map((layer) => ({ series: layer.series as number[] | undefined })) },
+      layers,
+    })
     return () => { chart.destroy() }
   })
 
@@ -174,23 +223,25 @@
     tooltipLeft = event.clientX - chartBox.left
     tooltipTop = event.clientY - chartBox.top
   }
-  const tooltipRows = $derived(hoveredLabelIndex < 0 ? [] : shownSeries
-    .map((chartSeries) => ({ name: chartSeries.name, color: chartSeries.color, value: chartSeries.values[hoveredLabelIndex] }))
+  const tooltipRows = $derived(hoveredLabelIndex < 0 ? [] : drawnSeries
+    .map((chartSeries, seriesIndex) => ({ name: chartSeries.name, color: chartSeries.color, value: chartSeries.values[hoveredLabelIndex], isLine: seriesIndex >= shownSeries.length }))
     .filter((row) => row.value))
+  // The stack's total adds up the bars only: a line is not part of the stack.
+  const tooltipBarRows = $derived(tooltipRows.filter((row) => !row.isLine))
 </script>
 
-{#if showLegend && series.length > 1}
+{#if showLegend && legendSeries.length > 1}
   <div class="flex flex-wrap gap-x-6 gap-y-2 text-[14px]" role="list"
     onpointerover={(event) => { hoveredSeriesName = (event.target as Element).closest('[data-series-name]')?.getAttribute('data-series-name') || '' }}
     onpointerleave={() => { hoveredSeriesName = '' }}>
-    {#each series as chartSeries (chartSeries.name)}
+    {#each legendSeries as chartSeries, legendIndex (chartSeries.name)}
       {@const isIsolated = chartSeries.name === isolatedSeriesName}
       {@const seriesName = ui.translate(chartSeries.name)}
       <div role="listitem" data-series-name={chartSeries.name}>
         <Card label={`Shows only ${seriesName}; click again to show all.|Muestra solo ${seriesName}; otro clic muestra todas.`}
           onClick={() => { isolatedSeriesName = isIsolated ? '' : chartSeries.name }}
           css="flex items-center gap-6 rounded px-6 py-2 cursor-pointer hover:bg-surface-muted {isIsolated ? 'bg-blue-bg text-blue-fg ff-semibold' : 'text-fg-muted'} {isolatedSeriesName && !isIsolated ? 'opacity-50' : ''}">
-          <span class="inline-block h-10 w-10 shrink-0 rounded-[3px]" style:background={chartSeries.color}></span>
+          <span class="inline-block shrink-0 {legendIndex >= series.length ? 'h-3 w-10' : 'h-10 w-10 rounded-[3px]'}" style:background={chartSeries.color}></span>
           {seriesName}
         </Card>
       </div>
@@ -208,17 +259,19 @@
       style:left={`${tooltipLeft + 12}px`} style:top={`${tooltipTop - 12}px`}
       style:transform={`translate(${tooltipLeft > chartWidth / 2 ? 'calc(-100% - 24px)' : '0'}, -100%)`}>
       <div class="ff-bold mb-2">{(formatTooltipLabel || formatLabel)(labels[hoveredLabelIndex])}</div>
-      {#each tooltipRows as row (row.name)}
+      {#snippet tooltipRow(row: typeof tooltipRows[number])}
         <div class="flex items-center gap-6">
-          <span class="inline-block h-10 w-10 shrink-0 rounded-[3px]" style:background={row.color}></span>
+          <span class="inline-block shrink-0 {row.isLine ? 'h-3 w-10' : 'h-10 w-10 rounded-[3px]'}" style:background={row.color}></span>
           <span class="flex-1">{ui.translate(row.name)}</span><span class="ff-bold ml-12">{formatValue(row.value!)}</span>
         </div>
-      {/each}
-      {#if stacked && tooltipRows.length > 1}
+      {/snippet}
+      {#each tooltipBarRows as row (row.name)}{@render tooltipRow(row)}{/each}
+      {#if stacked && tooltipBarRows.length > 1}
         <div class="flex justify-between border-t border-line mt-4 pt-2 ff-bold">
-          <span>{ui.translate('Total|Total')}</span><span>{formatValue(tooltipRows.reduce((total, row) => total + (row.value || 0), 0))}</span>
+          <span>{ui.translate('Total|Total')}</span><span>{formatValue(tooltipBarRows.reduce((total, row) => total + (row.value || 0), 0))}</span>
         </div>
       {/if}
+      {#each tooltipRows.filter((row) => row.isLine) as row (row.name)}{@render tooltipRow(row)}{/each}
     </div>
   {/if}
 </div>

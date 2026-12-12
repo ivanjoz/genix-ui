@@ -4,7 +4,7 @@
   import { ifcss } from '../utilities/css.js';
   import { getFechaUnix } from '../utilities/date.js';
   import {
-    buildMonthWeeks, buildWeekColumns, dayOfMonth, groupByDate, layoutWeekBars, monthIndexOf,
+    buildMonthWeeks, buildWeekColumns, dayMonthLabel, dayOfMonth, groupByDate, layoutWeekBars,
     type CalendarActivity, type CalendarColor,
   } from './calendar.js';
 
@@ -52,9 +52,6 @@
   const activitiesByDate = $derived(groupByDate(activities));
   const monthWeeks = $derived(mode === 'month' && month ? buildMonthWeeks(month) : []);
   const weekColumns = $derived(mode === 'week' && weekStart && weekEnd ? buildWeekColumns(weekStart, weekEnd) : []);
-
-  const dayMonthLabel = (unixDay: number) =>
-    `${String(dayOfMonth(unixDay)).padStart(2, '0')}/${String(monthIndexOf(unixDay) + 1).padStart(2, '0')}`;
 </script>
 
 {#snippet activityContent(activity: T)}

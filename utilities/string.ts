@@ -42,3 +42,23 @@ export const normalizeStringN = (value: unknown): string => {
 
 	return normalizedString
 }
+
+/**
+ * Splits a text that does not fit in `maxWidth` into two lines of near-equal width, breaking at the
+ * space that makes the wider line narrowest, so a shrink-to-fit box hugs the text. CSS
+ * `text-wrap: balance` evens the lines but leaves the box at its full width.
+ * `measureWidth` returns a string's rendered width in the same unit as `maxWidth`.
+ */
+export const splitInTwoBalancedLines = (text: string, maxWidth: number, measureWidth: (line: string) => number): string[] => {
+	const words = text.trim().split(/\s+/)
+	if (words.length < 2 || measureWidth(words.join(' ')) <= maxWidth) return [words.join(' ')]
+
+	let bestLines = [words.join(' ')]
+	let bestWidth = Infinity
+	for (let breakIndex = 1; breakIndex < words.length; breakIndex++) {
+		const lines = [words.slice(0, breakIndex).join(' '), words.slice(breakIndex).join(' ')]
+		const widerLineWidth = Math.max(measureWidth(lines[0]), measureWidth(lines[1]))
+		if (widerLineWidth < bestWidth) { bestWidth = widerLineWidth; bestLines = lines }
+	}
+	return bestLines
+}

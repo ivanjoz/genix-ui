@@ -11,6 +11,8 @@
     show?: boolean
     mobileLayerTitle?: string
     useMobileLayerVertical?: number
+    /** Replaces the vertical mobile layer's title row (e.g. an OptionsStrip of tabs). */
+    mobileLayerHeader?: import('svelte').Snippet
     // Docks the column to the left edge of the page at this width in px: fixed, flush with the side
     // menu, the header and the window's bottom, whatever the page's padding. An in-flow slot of the
     // same width keeps its place, so the content beside it sizes itself. Desktop only: on mobile it
@@ -24,6 +26,7 @@
     show = false,
     mobileLayerTitle = '',
     useMobileLayerVertical,
+    mobileLayerHeader,
     dockLeft,
     children,
   }: Props = $props()
@@ -71,6 +74,7 @@
     title={mobileLayerTitle}
     show={mobileLayerIsOpen}
     closedHeightPx={useMobileLayerVertical}
+    header={mobileLayerHeader}
     onToggle={(nextState) => {
       mobileLayerIsOpen = nextState
     }}

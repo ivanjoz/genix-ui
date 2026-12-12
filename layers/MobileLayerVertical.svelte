@@ -8,8 +8,14 @@
   interface Props {
     title?: string
     show?: boolean
+    /** Height left peeking while closed; 0 hides the sheet completely (a modal bottom sheet). */
     closedHeightPx?: number
+    /** Size the open sheet to its content (capped at 85vh) instead of filling the screen. */
+    fitContent?: boolean
     onToggle?: (nextState: boolean) => void
+    /** Replaces the title row below the handle, e.g. an OptionsStrip of tabs. Tapping it opens a
+     *  collapsed sheet; only the handle drags. */
+    header?: import('svelte').Snippet
     children?: import('svelte').Snippet
   }
 
@@ -17,7 +23,9 @@
     title = '',
     show = false,
     closedHeightPx = 64,
+    fitContent = false,
     onToggle,
+    header,
     children,
   }: Props = $props()
 
@@ -26,45 +34,58 @@
     onToggle?.(!show)
   }
 
-  // Native-like drag on the header: the panel follows the finger and snaps open/closed on release.
-  // The header has touch-action:none, so the browser never turns this gesture into scroll or pull-to-refresh.
+  // Native-like drag from anywhere on the header (handle, title or a `header` snippet such as tabs):
+  // the panel follows the finger and snaps open/closed on release. The header has touch-action:pan-x,
+  // so the browser never turns a vertical gesture into scroll or pull-to-refresh.
+  // The pointer is only captured once it has moved DRAG_START_PX: until then a press is a tap, and the
+  // click still reaches whatever was pressed (a tab button, the handle).
+  const DRAG_START_PX = 6
   let panelElement: HTMLDivElement
   let dragOffsetPx = $state<number | null>(null) // null = not dragging
-  let dragStartY = 0
+  let dragStartY: number | null = null // null = no pointer pressed on the header
   let dragStartTime = 0
   let panelTravelPx = 0
   let suppressNextClick = false
 
   const onHeaderPointerDown = (event: PointerEvent) => {
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
     dragStartY = event.clientY
     dragStartTime = event.timeStamp
-    panelTravelPx = panelElement.offsetHeight - closedHeightPx
     suppressNextClick = false
-    dragOffsetPx = 0
   }
 
   const onHeaderPointerMove = (event: PointerEvent) => {
-    if (dragOffsetPx !== null) { dragOffsetPx = event.clientY - dragStartY }
+    if (dragStartY === null) { return }
+    const movedPx = event.clientY - dragStartY
+    if (dragOffsetPx === null) {
+      if (Math.abs(movedPx) < DRAG_START_PX) { return }
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+      panelTravelPx = panelElement.offsetHeight - closedHeightPx
+    }
+    dragOffsetPx = movedPx
   }
 
-  // Snap by flick velocity first, then by distance; a tiny movement is a tap, left to onclick.
+  // Snap by flick velocity first, then by distance. A press that never became a drag is left to onclick.
   const onHeaderPointerUp = (event: PointerEvent) => {
-    if (dragOffsetPx === null) { return }
+    if (dragStartY === null) { return }
     const movedPx = event.clientY - dragStartY
-    const velocityPxPerMs = movedPx / Math.max(1, event.timeStamp - dragStartTime)
+    const wasDragging = dragOffsetPx !== null
+    dragStartY = null
     dragOffsetPx = null
-    if (Math.abs(movedPx) < 6) { return }
+    if (!wasDragging) { return }
     suppressNextClick = true
+    const velocityPxPerMs = movedPx / Math.max(1, event.timeStamp - dragStartTime)
     const shouldOpen = Math.abs(velocityPxPerMs) > 0.5
       ? velocityPxPerMs < 0
       : show ? movedPx < panelTravelPx / 3 : -movedPx > panelTravelPx / 3
     if (shouldOpen !== show) { onToggle?.(shouldOpen) }
   }
 
-  const onHeaderClick = () => {
-    if (suppressNextClick) { suppressNextClick = false; return }
-    toggleLayer()
+  // Capture phase on the header: a click that ends a drag is swallowed before it reaches the handle or
+  // a tab (OptionsStrip handles clicks through Svelte's root delegation, which then never sees it).
+  const onHeaderClickCapture = (event: MouseEvent) => {
+    if (!suppressNextClick) { return }
+    suppressNextClick = false
+    event.stopPropagation()
   }
 
   // While dragging, the transform tracks the finger, clamped between open (0) and closed (travel).
@@ -74,6 +95,9 @@
     const translateYPx = Math.min(panelTravelPx, Math.max(0, baseOffsetPx + dragOffsetPx))
     return `transform:translateY(${translateYPx}px);transition:none;`
   })
+
+  // A fully hidden sheet slides 40px past the bottom edge so its top shadow does not peek in.
+  const closedPeekPx = $derived(closedHeightPx || -40)
 
   let wasPanelOpen = false
   $effect(() => {
@@ -109,24 +133,39 @@
     bind:this={panelElement}
     class="mobile-layer-panel"
     class:is-open={show}
-    style={`--mobile-layer-closed-height:${closedHeightPx}px;${dragStyle}`}
+    class:is-fit-content={fitContent}
+    style={`--mobile-layer-closed-height:${closedPeekPx}px;${dragStyle}`}
   >
-    <button
-      class="mobile-layer-header"
-      aria-expanded={show}
-      aria-label={show ? ui.translate('Hide panel|Ocultar panel') : ui.translate('Show panel|Mostrar panel')}
-      onclick={onHeaderClick}
+    <!-- The whole header drags; the handle button only toggles on tap. A `header` snippet holds its own
+         buttons, so it sits beside the handle button rather than inside it. -->
+    <div class="mobile-layer-header" role="presentation"
+      onclickcapture={onHeaderClickCapture}
       onpointerdown={onHeaderPointerDown}
       onpointermove={onHeaderPointerMove}
       onpointerup={onHeaderPointerUp}
-      onpointercancel={() => { dragOffsetPx = null }}
+      onpointercancel={() => { dragStartY = null; dragOffsetPx = null }}
     >
-      <div class="mobile-layer-handle"></div>
-      <div class="mobile-layer-title-row">
-        <span class="mobile-layer-title">{ui.translate(title)}</span>
-        <i class={`icon-${show ? 'down-open' : 'up-open'} mobile-layer-icon`}></i>
-      </div>
-    </button>
+      <button
+        class="mobile-layer-drag-area"
+        aria-expanded={show}
+        aria-label={show ? ui.translate('Hide panel|Ocultar panel') : ui.translate('Show panel|Mostrar panel')}
+        onclick={toggleLayer}
+      >
+        <div class="mobile-layer-handle"></div>
+        {#if !header}
+          <div class="mobile-layer-title-row">
+            <span class="mobile-layer-title">{ui.translate(title)}</span>
+            <i class={`icon-${show ? 'down-open' : 'up-open'} mobile-layer-icon`}></i>
+          </div>
+        {/if}
+      </button>
+      {#if header}
+        <!-- Capture phase: OptionsStrip stops its clicks' propagation, so a bubbling handler would miss them. -->
+        <div onclickcapture={() => { if (!show) { onToggle?.(true) } }}>
+          {@render header()}
+        </div>
+      {/if}
+    </div>
 
     <div class="mobile-layer-body">
       {@render children?.()}
@@ -163,6 +202,8 @@
     right: 0;
     bottom: 0;
     height: calc(100vh - var(--header-height) - 8px);
+    display: flex;
+    flex-direction: column;
     --surface: var(--panel-surface);
     background: var(--surface);
     border-radius: 18px 18px 0 0;
@@ -178,18 +219,41 @@
     transform: translateY(0);
   }
 
+  .mobile-layer-panel.is-fit-content {
+    height: auto;
+    max-height: 85vh;
+  }
+
   .mobile-layer-header {
+    flex-shrink: 0;
+    padding: 0 8px 8px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, var(--surface-soft) 0%, var(--surface) 100%);
+  }
+
+  /* Set on every descendant too: a scroll container (OptionsStrip is overflow-x:auto) resets the
+     inherited touch-action, and a vertical pan starting there would scroll the page instead of
+     dragging. pan-x keeps a wide strip horizontally scrollable. */
+  .mobile-layer-header,
+  .mobile-layer-header :global(*) {
+    touch-action: pan-x;
+    user-select: none;
+  }
+
+  .mobile-layer-drag-area {
     width: 100%;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 8px 16px 12px;
+    padding: 8px 0 0;
     border: none;
-    border-bottom: 1px solid var(--line);
-    background: linear-gradient(180deg, var(--surface-soft) 0%, var(--surface) 100%);
+    background: none;
     text-align: left;
-    touch-action: none;
-    user-select: none;
+  }
+
+  /* With a header snippet the handle is the only drag target: pad it to a usable touch height. */
+  .mobile-layer-drag-area:not(:only-child) {
+    padding-bottom: 8px;
   }
 
   .mobile-layer-handle {
@@ -219,7 +283,8 @@
   }
 
   .mobile-layer-body {
-    height: calc(100% - 58px);
+    flex: 1 1 auto;
+    min-height: 0;
     overflow: auto;
     /* Scroll stops at the cart's edges instead of chaining to the page (and triggering pull-to-refresh). */
     overscroll-behavior: contain;

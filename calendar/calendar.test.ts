@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  buildMonthWeeks, buildWeekColumns, dayMonthLabel, dayOfMonth, groupByDate, layoutWeekBars, mondayBasedWeekday, monthCodeName,
+  buildAgendaDays, buildMonthWeeks, buildWeekColumns, dayMonthLabel, dayOfMonth, groupByDate, layoutWeekBars, mondayBasedWeekday, monthCodeName,
   monthCodeOfDay, shiftMonthCode, shiftWeekCode, unixDayFromUTC, weekCodeOfDay, weekCodeStartDay,
 } from './calendar';
 
@@ -96,5 +96,19 @@ describe('layoutWeekBars', () => {
       { date: monday - 10, endDate: monday - 1, title: 'last week' },
     ]);
     expect(bars.map((bar) => [bar.activity.title, bar.column, bar.lane])).toEqual([['sprint', 0, 0], ['day', 1, 1], ['after', 4, 0]]);
+  });
+});
+
+describe('agenda days', () => {
+  const periodDays = [100, 101, 102, 103, 104];
+  const activitiesByDate = groupByDate([{ date: 101, title: 'a' }, { date: 103, endDate: 104, title: 'b' }]);
+
+  test('keeps only days with activities, plus today', () => {
+    expect(buildAgendaDays(periodDays, activitiesByDate, 102, false)).toEqual([101, 102, 103, 104]);
+    expect(buildAgendaDays(periodDays, activitiesByDate, 200, false)).toEqual([101, 103, 104]);
+  });
+
+  test('keeps every day when asked to', () => {
+    expect(buildAgendaDays(periodDays, activitiesByDate, 200, true)).toEqual(periodDays);
   });
 });

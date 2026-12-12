@@ -4,7 +4,7 @@
   import { ifcss } from '../utilities/css.js';
   import { getFechaUnix } from '../utilities/date.js';
   import {
-    buildMonthWeeks, buildWeekColumns, dayMonthLabel, dayOfMonth, groupByDate, layoutWeekBars,
+    buildAgendaDays, buildMonthWeeks, buildWeekColumns, dayMonthLabel, dayOfMonth, groupByDate, layoutWeekBars, mondayBasedWeekday,
     type CalendarActivity, type CalendarColor,
   } from './calendar.js';
 
@@ -17,6 +17,8 @@
   // `activityRender` replaces the card's content; the colored card itself stays. An activity with
   // an `endDate` is a bar across its days in month view, and repeats on each day in week view.
   // `dayHeaderRender` draws next to each day's number (a day total, a badge), given the Unix day.
+  // On a phone both modes become an agenda: the period's days as stacked full-width day cards.
+  // `showEmptyDays` keeps the days without activities in that list (by default only today stays).
   interface Props {
     mode: 'month' | 'week';
     month?: number;
@@ -25,10 +27,13 @@
     activities?: T[];
     activityRender?: Snippet<[T]>;
     dayHeaderRender?: Snippet<[number]>;
+    showEmptyDays?: boolean;
     css?: string;
   }
 
-  const { mode, month = 0, weekStart = 0, weekEnd = 0, activities = [], activityRender, dayHeaderRender, css = '' }: Props = $props();
+  const {
+    mode, month = 0, weekStart = 0, weekEnd = 0, activities = [], activityRender, dayHeaderRender, showEmptyDays = false, css = '',
+  }: Props = $props();
 
   const WEEKDAY_NAMES = [
     'Monday|Lunes', 'Tuesday|Martes', 'Wednesday|Miércoles', 'Thursday|Jueves',
@@ -52,6 +57,24 @@
   const activitiesByDate = $derived(groupByDate(activities));
   const monthWeeks = $derived(mode === 'month' && month ? buildMonthWeeks(month) : []);
   const weekColumns = $derived(mode === 'week' && weekStart && weekEnd ? buildWeekColumns(weekStart, weekEnd) : []);
+
+  const isAgenda = $derived(ui.state.deviceType === 3);
+  const agendaDays = $derived(isAgenda ? buildAgendaDays(
+    mode === 'month' ? monthWeeks.flat().filter((day) => day.isInMonth).map((day) => day.unixDay) : weekColumns.flatMap((column) => column.days),
+    activitiesByDate, today, showEmptyDays,
+  ) : []);
+
+  // Each period the agenda shows opens on today's card, or on its first day when today is outside
+  // it, so it never keeps the previous period's scroll. Once per period, after the activities
+  // arrive: before them only today is listed, so there is nothing to scroll past.
+  let agendaList = $state<HTMLElement>();
+  let scrolledPeriodKey = '';
+  $effect(() => {
+    const periodKey = `${mode}-${month}-${weekStart}-${weekEnd}`;
+    if (!agendaList || !activities.length || periodKey === scrolledPeriodKey) { return; }
+    scrolledPeriodKey = periodKey;
+    (agendaList.querySelector('[data-today]') || agendaList).scrollIntoView({ block: 'start' });
+  });
 </script>
 
 {#snippet activityContent(activity: T)}
@@ -90,7 +113,30 @@
   </div>
 {/snippet}
 
-{#if mode === 'month'}
+{#if isAgenda}
+  <!-- One card per day, stacked edge to edge: weekday and date on the left of its header, the
+       dayHeaderRender (a day total) on the right, the day's activities below. A multi-day
+       activity repeats on each of its days. The week range spans months, so it shows dd/mm. -->
+  <div bind:this={agendaList} class={ifcss(css, 'border-x border-t border-line bg-surface')}>
+    {#each agendaDays as unixDay (unixDay)}
+      {@const isToday = unixDay === today}
+      <div class="border-b border-line" data-today={isToday || undefined}>
+        <div class="flex items-center gap-8 px-10 py-6 bg-surface-soft border-b border-line">
+          <span class="text-sm font-semibold text-fg-soft">{ui.translate(WEEKDAY_SHORT_NAMES[mondayBasedWeekday(unixDay)])}</span>
+          <span class="text-sm leading-none px-4 py-3 rounded-[4px] {isToday ? 'bg-blue-solid text-on-solid' : 'text-fg-muted'}">
+            {mode === 'month' ? dayOfMonth(unixDay) : dayMonthLabel(unixDay)}
+          </span>
+          {#if dayHeaderRender}
+            <div class="min-w-0 ml-auto">{@render dayHeaderRender(unixDay)}</div>
+          {/if}
+        </div>
+        {#if activitiesByDate.get(unixDay)?.length}
+          <div class="p-8">{@render dayActivities(unixDay)}</div>
+        {/if}
+      </div>
+    {/each}
+  </div>
+{:else if mode === 'month'}
   <div class={ifcss(css, 'border-l border-t border-line bg-surface')}>
     <div class="grid grid-cols-7">
       {#each WEEKDAY_SHORT_NAMES as weekdayName}

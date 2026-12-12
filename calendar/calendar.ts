@@ -130,6 +130,13 @@ export const buildWeekColumns = (weekStartCode: number, weekEndCode: number): Ca
   return columns;
 };
 
+// Agenda view (phones): the period's days as a vertical list of day cards. A month lists only its
+// own days, the week range all of them. Unless `showEmptyDays`, a day is kept only when it holds an
+// activity, or when it is today, so the list keeps a reference point.
+export const buildAgendaDays = (
+  periodDays: number[], activitiesByDate: Map<number, unknown[]>, today: number, showEmptyDays: boolean,
+): number[] => periodDays.filter((unixDay) => showEmptyDays || unixDay === today || !!activitiesByDate.get(unixDay)?.length);
+
 // An endDate before date is ignored: the activity is one day.
 export const activityLastDay = (activity: { date: number; endDate?: number }): number => Math.max(activity.endDate ?? activity.date, activity.date);
 

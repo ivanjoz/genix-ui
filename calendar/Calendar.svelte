@@ -16,6 +16,7 @@
   //           Monday to Sunday as rows.
   // `activityRender` replaces the card's content; the colored card itself stays. An activity with
   // an `endDate` is a bar across its days in month view, and repeats on each day in week view.
+  // `dayHeaderRender` draws next to each day's number (a day total, a badge), given the Unix day.
   interface Props {
     mode: 'month' | 'week';
     month?: number;
@@ -23,10 +24,11 @@
     weekEnd?: number;
     activities?: T[];
     activityRender?: Snippet<[T]>;
+    dayHeaderRender?: Snippet<[number]>;
     css?: string;
   }
 
-  const { mode, month = 0, weekStart = 0, weekEnd = 0, activities = [], activityRender, css = '' }: Props = $props();
+  const { mode, month = 0, weekStart = 0, weekEnd = 0, activities = [], activityRender, dayHeaderRender, css = '' }: Props = $props();
 
   const WEEKDAY_NAMES = [
     'Monday|Lunes', 'Tuesday|Martes', 'Wednesday|Miércoles', 'Thursday|Jueves',
@@ -80,8 +82,11 @@
 {/snippet}
 
 {#snippet dayNumber(unixDay: number, isMuted: boolean)}
-  <div class="flex justify-end mb-4">
-    <span class="text-sm leading-none px-4 py-3 rounded-[4px]
+  <div class="flex items-center gap-4 mb-4">
+    {#if dayHeaderRender}
+      <div class="min-w-0 flex-1">{@render dayHeaderRender(unixDay)}</div>
+    {/if}
+    <span class="ml-auto text-sm leading-none px-4 py-3 rounded-[4px]
       {unixDay === today ? 'bg-blue-solid text-on-solid' : isMuted ? 'text-fg-subtle' : 'text-fg-muted'}">
       {dayOfMonth(unixDay)}
     </span>
